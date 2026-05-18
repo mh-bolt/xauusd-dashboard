@@ -1,0 +1,790 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>XAUUSD SMC Trading Dashboard</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Space+Mono:ital,wght@0,400;0,700;1,400&family=Syne:wght@400;600;700;800&display=swap');
+
+  :root {
+    --bg:        #080c10;
+    --bg2:       #0d1318;
+    --bg3:       #111920;
+    --border:    #1e2d38;
+    --gold:      #f0c040;
+    --gold2:     #d4a520;
+    --green:     #22c97a;
+    --red:       #f04f5a;
+    --blue:      #3a9fd8;
+    --text:      #e8eef2;
+    --muted:     #607080;
+    --card-glow: 0 0 30px rgba(240,192,64,0.06);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Space Mono', monospace;
+    font-size: 13px;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* ── BACKGROUND GRID ── */
+  body::before {
+    content: '';
+    position: fixed; inset: 0; z-index: 0;
+    background-image:
+      linear-gradient(rgba(240,192,64,0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(240,192,64,0.03) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+  }
+
+  .wrap { position: relative; z-index: 1; max-width: 1400px; margin: 0 auto; padding: 24px 20px; }
+
+  /* ── HEADER ── */
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 32px; padding-bottom: 20px;
+    border-bottom: 1px solid var(--border);
+    flex-wrap: wrap; gap: 12px;
+  }
+  .logo { display: flex; align-items: center; gap: 14px; }
+  .logo-icon {
+    width: 44px; height: 44px; border-radius: 10px;
+    background: linear-gradient(135deg, var(--gold), var(--gold2));
+    display: flex; align-items: center; justify-content: center;
+    font-size: 20px; font-weight: 800; color: #080c10;
+    font-family: 'Syne', sans-serif;
+    box-shadow: 0 0 20px rgba(240,192,64,0.3);
+  }
+  .logo-text h1 {
+    font-family: 'Syne', sans-serif; font-size: 18px;
+    font-weight: 800; color: var(--gold); letter-spacing: 0.04em;
+  }
+  .logo-text p { color: var(--muted); font-size: 11px; margin-top: 2px; }
+
+  .header-right { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .live-badge {
+    display: flex; align-items: center; gap: 6px;
+    background: rgba(34,201,122,0.1); border: 1px solid rgba(34,201,122,0.3);
+    padding: 5px 12px; border-radius: 20px; font-size: 11px; color: var(--green);
+  }
+  .live-dot {
+    width: 7px; height: 7px; border-radius: 50%; background: var(--green);
+    animation: pulse 2s infinite;
+  }
+  @keyframes pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:0.5;transform:scale(1.3)} }
+
+  /* ── UPLOAD ZONE ── */
+  #upload-zone {
+    border: 2px dashed var(--border); border-radius: 16px;
+    padding: 48px 24px; text-align: center;
+    background: var(--bg2); cursor: pointer;
+    transition: all 0.3s; margin-bottom: 28px;
+  }
+  #upload-zone:hover, #upload-zone.drag { border-color: var(--gold); background: rgba(240,192,64,0.04); }
+  #upload-zone .upload-icon { font-size: 40px; margin-bottom: 14px; }
+  #upload-zone h2 { font-family: 'Syne', sans-serif; font-size: 18px; color: var(--text); margin-bottom: 8px; }
+  #upload-zone p { color: var(--muted); font-size: 12px; line-height: 1.7; }
+  #upload-zone .hint {
+    display: inline-block; margin-top: 16px;
+    background: rgba(240,192,64,0.1); border: 1px solid rgba(240,192,64,0.2);
+    padding: 6px 16px; border-radius: 20px; font-size: 11px; color: var(--gold);
+  }
+  #file-input { display: none; }
+
+  /* ── SAMPLE DATA BTN ── */
+  .sample-btn {
+    background: transparent; border: 1px solid var(--border);
+    color: var(--muted); padding: 8px 18px; border-radius: 8px;
+    cursor: pointer; font-family: 'Space Mono', monospace; font-size: 11px;
+    margin-top: 12px; transition: all 0.2s;
+  }
+  .sample-btn:hover { border-color: var(--blue); color: var(--blue); }
+
+  /* ── DASHBOARD (hidden until data loaded) ── */
+  #dashboard { display: none; }
+
+  /* ── STAT CARDS ── */
+  .stats-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 14px; margin-bottom: 24px;
+  }
+  .stat-card {
+    background: var(--bg2); border: 1px solid var(--border);
+    border-radius: 14px; padding: 18px 16px;
+    box-shadow: var(--card-glow);
+    transition: transform 0.2s, border-color 0.2s;
+    position: relative; overflow: hidden;
+  }
+  .stat-card::before {
+    content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px;
+    background: linear-gradient(90deg, var(--gold), transparent);
+  }
+  .stat-card:hover { transform: translateY(-2px); border-color: rgba(240,192,64,0.3); }
+  .stat-card .label { color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em; margin-bottom: 10px; }
+  .stat-card .value { font-family: 'Syne', sans-serif; font-size: 26px; font-weight: 800; line-height: 1; }
+  .stat-card .sub { color: var(--muted); font-size: 10px; margin-top: 6px; }
+  .val-gold  { color: var(--gold); }
+  .val-green { color: var(--green); }
+  .val-red   { color: var(--red); }
+  .val-blue  { color: var(--blue); }
+
+  /* ── SECTION LAYOUT ── */
+  .section { margin-bottom: 24px; }
+  .section-title {
+    font-family: 'Syne', sans-serif; font-size: 13px; font-weight: 700;
+    color: var(--muted); text-transform: uppercase; letter-spacing: 0.12em;
+    margin-bottom: 14px; display: flex; align-items: center; gap: 8px;
+  }
+  .section-title::after {
+    content: ''; flex: 1; height: 1px; background: var(--border);
+  }
+
+  .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .three-col { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; }
+  @media(max-width: 900px) { .two-col, .three-col { grid-template-columns: 1fr; } }
+
+  .chart-card {
+    background: var(--bg2); border: 1px solid var(--border);
+    border-radius: 14px; padding: 20px; box-shadow: var(--card-glow);
+  }
+  .chart-card h3 {
+    font-family: 'Syne', sans-serif; font-size: 13px; font-weight: 700;
+    color: var(--text); margin-bottom: 16px;
+  }
+  .chart-wrap { position: relative; }
+
+  /* ── TRADE TABLE ── */
+  .table-card {
+    background: var(--bg2); border: 1px solid var(--border);
+    border-radius: 14px; overflow: hidden; box-shadow: var(--card-glow);
+  }
+  .table-header {
+    padding: 16px 20px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;
+  }
+  .table-header h3 { font-family: 'Syne', sans-serif; font-size: 13px; font-weight: 700; }
+  .filter-btns { display: flex; gap: 6px; flex-wrap: wrap; }
+  .filter-btn {
+    background: transparent; border: 1px solid var(--border);
+    color: var(--muted); padding: 4px 12px; border-radius: 6px;
+    cursor: pointer; font-family: 'Space Mono', monospace; font-size: 10px;
+    transition: all 0.2s;
+  }
+  .filter-btn.active, .filter-btn:hover { border-color: var(--gold); color: var(--gold); background: rgba(240,192,64,0.08); }
+
+  .table-scroll { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; }
+  thead th {
+    background: var(--bg3); padding: 10px 14px; text-align: left;
+    font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em;
+    color: var(--muted); border-bottom: 1px solid var(--border);
+    white-space: nowrap;
+  }
+  tbody tr { border-bottom: 1px solid rgba(30,45,56,0.6); transition: background 0.15s; }
+  tbody tr:hover { background: rgba(240,192,64,0.04); }
+  tbody td { padding: 10px 14px; font-size: 12px; white-space: nowrap; }
+
+  .badge {
+    display: inline-block; padding: 2px 8px; border-radius: 4px;
+    font-size: 10px; font-weight: 700; letter-spacing: 0.05em;
+  }
+  .badge-win  { background: rgba(34,201,122,0.15); color: var(--green); }
+  .badge-loss { background: rgba(240,79,90,0.15);  color: var(--red); }
+  .badge-open { background: rgba(58,159,216,0.15); color: var(--blue); }
+  .badge-rej  { background: rgba(96,112,128,0.15); color: var(--muted); }
+  .badge-long  { background: rgba(34,201,122,0.1); color: var(--green); border: 1px solid rgba(34,201,122,0.2); }
+  .badge-short { background: rgba(240,79,90,0.1);  color: var(--red);   border: 1px solid rgba(240,79,90,0.2); }
+
+  /* ── ANALYSIS CARDS ── */
+  .analysis-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-bottom: 24px; }
+  .analysis-card {
+    background: var(--bg2); border: 1px solid var(--border);
+    border-radius: 14px; padding: 18px;
+  }
+  .analysis-card h4 { font-family: 'Syne', sans-serif; font-size: 12px; color: var(--muted); margin-bottom: 14px; text-transform: uppercase; letter-spacing: 0.1em; }
+  .analysis-row { display: flex; justify-content: space-between; align-items: center; padding: 6px 0; border-bottom: 1px solid rgba(30,45,56,0.5); }
+  .analysis-row:last-child { border-bottom: none; }
+  .analysis-row .key { color: var(--muted); font-size: 11px; }
+  .analysis-row .val { font-size: 12px; font-weight: 700; }
+
+  /* ── PROGRESS BARS ── */
+  .progress-wrap { margin-top: 8px; }
+  .progress-label { display: flex; justify-content: space-between; margin-bottom: 4px; font-size: 10px; color: var(--muted); }
+  .progress-bar { height: 6px; background: var(--border); border-radius: 3px; overflow: hidden; }
+  .progress-fill { height: 100%; border-radius: 3px; transition: width 1s ease; }
+  .fill-green { background: linear-gradient(90deg, var(--green), #16a862); }
+  .fill-red   { background: linear-gradient(90deg, var(--red), #c0303a); }
+  .fill-gold  { background: linear-gradient(90deg, var(--gold), var(--gold2)); }
+
+  /* ── AI REPORT ── */
+  #ai-report {
+    background: var(--bg2); border: 1px solid rgba(240,192,64,0.2);
+    border-radius: 14px; padding: 22px;
+    box-shadow: 0 0 30px rgba(240,192,64,0.05);
+  }
+  #ai-report h3 { font-family: 'Syne', sans-serif; font-size: 14px; color: var(--gold); margin-bottom: 16px; }
+  .report-section { margin-bottom: 16px; }
+  .report-section h4 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); margin-bottom: 8px; }
+  .report-item { display: flex; gap: 10px; padding: 6px 0; border-bottom: 1px solid rgba(30,45,56,0.4); font-size: 12px; line-height: 1.6; }
+  .report-item:last-child { border-bottom: none; }
+  .report-item .icon { flex-shrink: 0; width: 18px; }
+  .report-warn  { color: #f0a040; }
+  .report-good  { color: var(--green); }
+  .report-info  { color: var(--blue); }
+
+  /* ── MOBILE ── */
+  @media(max-width: 600px) {
+    .stats-grid { grid-template-columns: repeat(2, 1fr); }
+    .stat-card .value { font-size: 20px; }
+    header { flex-direction: column; align-items: flex-start; }
+  }
+
+  /* ── LOADING STATE ── */
+  .loading { text-align: center; padding: 40px; color: var(--muted); }
+  .spinner { display: inline-block; width: 28px; height: 28px; border: 2px solid var(--border); border-top-color: var(--gold); border-radius: 50%; animation: spin 0.8s linear infinite; margin-bottom: 12px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .empty-state { text-align: center; padding: 40px; color: var(--muted); font-size: 12px; }
+
+  /* scrollbar */
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: var(--bg); }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- HEADER -->
+  <header>
+    <div class="logo">
+      <div class="logo-icon">Au</div>
+      <div class="logo-text">
+        <h1>XAUUSD · SMC DASHBOARD</h1>
+        <p>Smart Money Concepts · Automated Trade Journal</p>
+      </div>
+    </div>
+    <div class="header-right">
+      <div class="live-badge"><div class="live-dot"></div> DEMO ACCOUNT</div>
+      <div id="last-updated" style="color:var(--muted);font-size:11px;"></div>
+    </div>
+  </header>
+
+  <!-- UPLOAD ZONE -->
+  <div id="upload-zone" onclick="document.getElementById('file-input').click()">
+    <div class="upload-icon">📂</div>
+    <h2>Upload Your EA Log File</h2>
+    <p>Drag & drop your <strong style="color:var(--gold)">SMC_EA_Log_YYYYMMDD.csv</strong> file here<br>
+       or click to browse. Found in: <code style="color:var(--blue)">MT5 → File → Open Data Folder → MQL5 → Files</code></p>
+    <div class="hint">↑ CSV file from your Expert Advisor</div>
+    <br>
+    <button class="sample-btn" onclick="event.stopPropagation(); loadSampleData()">Load Sample Data to Preview Dashboard</button>
+  </div>
+  <input type="file" id="file-input" accept=".csv" onchange="handleFile(event)">
+
+  <!-- DASHBOARD -->
+  <div id="dashboard">
+
+    <!-- KPI STATS -->
+    <div class="section">
+      <div class="section-title">Performance Overview</div>
+      <div class="stats-grid" id="stats-grid"></div>
+    </div>
+
+    <!-- CHARTS ROW 1 -->
+    <div class="section two-col">
+      <div class="chart-card">
+        <h3>📈 Equity Curve</h3>
+        <div class="chart-wrap"><canvas id="equityChart" height="200"></canvas></div>
+      </div>
+      <div class="chart-card">
+        <h3>📊 Daily P&L</h3>
+        <div class="chart-wrap"><canvas id="dailyChart" height="200"></canvas></div>
+      </div>
+    </div>
+
+    <!-- CHARTS ROW 2 -->
+    <div class="section three-col">
+      <div class="chart-card">
+        <h3>🎯 Win / Loss Ratio</h3>
+        <div class="chart-wrap" style="max-width:200px;margin:0 auto"><canvas id="winLossChart" height="200"></canvas></div>
+      </div>
+      <div class="chart-card">
+        <h3>⚖️ RR Distribution</h3>
+        <div class="chart-wrap"><canvas id="rrChart" height="200"></canvas></div>
+      </div>
+      <div class="chart-card">
+        <h3>🔍 Rejection Reasons</h3>
+        <div class="chart-wrap"><canvas id="rejChart" height="200"></canvas></div>
+      </div>
+    </div>
+
+    <!-- ANALYSIS CARDS -->
+    <div class="section">
+      <div class="section-title">Deep Analysis</div>
+      <div class="analysis-grid" id="analysis-grid"></div>
+    </div>
+
+    <!-- AI REPORT -->
+    <div class="section">
+      <div class="section-title">AI Recommendations</div>
+      <div id="ai-report"></div>
+    </div>
+
+    <!-- TRADE TABLE -->
+    <div class="section">
+      <div class="section-title">Trade History</div>
+      <div class="table-card">
+        <div class="table-header">
+          <h3>All Trades &amp; Decisions</h3>
+          <div class="filter-btns">
+            <button class="filter-btn active" onclick="filterTable('ALL',this)">All</button>
+            <button class="filter-btn" onclick="filterTable('WIN',this)">Wins</button>
+            <button class="filter-btn" onclick="filterTable('LOSS',this)">Losses</button>
+            <button class="filter-btn" onclick="filterTable('OPEN',this)">Open</button>
+            <button class="filter-btn" onclick="filterTable('REJECTED',this)">Rejected</button>
+          </div>
+        </div>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Ticket</th><th>Time</th><th>Dir</th><th>Entry</th>
+                <th>Close</th><th>SL Pips</th><th>TP Pips</th>
+                <th>RR Plan</th><th>RR Actual</th><th>Lots</th>
+                <th>Risk $</th><th>P&L $</th><th>Result</th><th>BOS Level</th><th>Notes</th>
+              </tr>
+            </thead>
+            <tbody id="trade-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+  </div><!-- /dashboard -->
+</div><!-- /wrap -->
+
+<script>
+// ─────────────────────────────────────────
+// GLOBALS
+// ─────────────────────────────────────────
+let allTrades = [];
+let charts = {};
+
+// ─────────────────────────────────────────
+// FILE HANDLING
+// ─────────────────────────────────────────
+const zone = document.getElementById('upload-zone');
+zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('drag'); });
+zone.addEventListener('dragleave', () => zone.classList.remove('drag'));
+zone.addEventListener('drop', e => {
+  e.preventDefault(); zone.classList.remove('drag');
+  const f = e.dataTransfer.files[0];
+  if(f) parseCSV(f);
+});
+
+function handleFile(e) {
+  const f = e.target.files[0];
+  if(f) parseCSV(f);
+}
+
+function parseCSV(file) {
+  Papa.parse(file, {
+    header: true, skipEmptyLines: true,
+    complete: r => { processData(r.data); }
+  });
+}
+
+// ─────────────────────────────────────────
+// SAMPLE DATA
+// ─────────────────────────────────────────
+function loadSampleData() {
+  const rows = [
+    {Ticket:'10001',OpenTime:'2026.05.12 02:10',CloseTime:'2026.05.12 04:30',Direction:'LONG',EntryPrice:'4672.50',ClosePrice:'4692.30',SL:'4663.40',TP:'4692.30',SL_Pips:'9.1',TP_Pips:'19.8',RR_Planned:'2.17',RR_Actual:'2.17',LotSize:'0.03',RiskUSD:'38.5',PnL_USD:'83.6',Result:'WIN',BOS_Level:'4671.00',HTF_Bias:'1',DailyLoss_After:'0',Notes:'Trade closed'},
+    {Ticket:'10002',OpenTime:'2026.05.07 23:30',CloseTime:'2026.05.08 01:15',Direction:'LONG',EntryPrice:'4718.00',ClosePrice:'4704.40',SL:'4704.40',TP:'4742.40',RR_Planned:'1.79',RR_Actual:'-1.00',LotSize:'0.02',RiskUSD:'41.2',PnL_USD:'-41.2',Result:'LOSS',BOS_Level:'4720.00',HTF_Bias:'1',DailyLoss_After:'41.2',Notes:'Trade closed'},
+    {Ticket:'10003',OpenTime:'2026.04.30 10:05',CloseTime:'2026.04.30 16:45',Direction:'SHORT',EntryPrice:'4602.10',ClosePrice:'4556.70',SL:'4625.70',TP:'4556.70',SL_Pips:'23.6',TP_Pips:'45.4',RR_Planned:'1.92',RR_Actual:'1.92',LotSize:'0.01',RiskUSD:'35.4',PnL_USD:'68.0',Result:'WIN',BOS_Level:'4604.00',HTF_Bias:'-1',DailyLoss_After:'0',Notes:'Trade closed'},
+    {Ticket:'10004',OpenTime:'2026.04.29 13:10',CloseTime:'2026.04.29 18:00',Direction:'LONG',EntryPrice:'4538.20',ClosePrice:'4567.50',SL:'4523.90',TP:'4567.50',SL_Pips:'14.3',TP_Pips:'29.3',RR_Planned:'2.05',RR_Actual:'2.05',LotSize:'0.02',RiskUSD:'40.6',PnL_USD:'83.2',Result:'WIN',BOS_Level:'4540.00',HTF_Bias:'1',DailyLoss_After:'0',Notes:'Trade closed'},
+    {Ticket:'10005',OpenTime:'2026.04.27 21:10',CloseTime:'2026.04.27 23:55',Direction:'SHORT',EntryPrice:'4689.60',ClosePrice:'4670.20',SL:'4702.30',TP:'4670.20',SL_Pips:'12.7',TP_Pips:'19.4',RR_Planned:'1.52',RR_Actual:'1.52',LotSize:'0.02',RiskUSD:'36.1',PnL_USD:'54.9',Result:'WIN',BOS_Level:'4691.00',HTF_Bias:'-1',DailyLoss_After:'0',Notes:'Trade closed'},
+    {Ticket:'10006',OpenTime:'2026.04.23 13:55',CloseTime:'2026.04.23 17:30',Direction:'SHORT',EntryPrice:'4721.80',ClosePrice:'4700.00',SL:'4732.80',TP:'4700.00',SL_Pips:'11.0',TP_Pips:'21.8',RR_Planned:'1.98',RR_Actual:'1.98',LotSize:'0.02',RiskUSD:'39.6',PnL_USD:'78.5',Result:'WIN',BOS_Level:'4723.00',HTF_Bias:'-1',DailyLoss_After:'0',Notes:'Trade closed'},
+    {Ticket:'10007',OpenTime:'2026.04.22 21:30',CloseTime:'2026.04.23 02:10',Direction:'SHORT',EntryPrice:'4735.00',ClosePrice:'4709.20',SL:'4745.50',TP:'4709.20',SL_Pips:'10.5',TP_Pips:'25.8',RR_Planned:'2.46',RR_Actual:'2.46',LotSize:'0.02',RiskUSD:'37.8',PnL_USD:'92.8',Result:'WIN',BOS_Level:'4736.00',HTF_Bias:'-1',DailyLoss_After:'0',Notes:'Trade closed'},
+    {Ticket:'10008',OpenTime:'2026.04.19 22:45',CloseTime:'2026.04.20 09:30',Direction:'LONG',EntryPrice:'4783.50',ClosePrice:'4810.30',SL:'4763.35',TP:'4810.30',SL_Pips:'20.1',TP_Pips:'26.8',RR_Planned:'1.33',RR_Actual:'1.33',LotSize:'0.01',RiskUSD:'28.4',PnL_USD:'37.8',Result:'WIN',BOS_Level:'4785.00',HTF_Bias:'1',DailyLoss_After:'0',Notes:'Trade closed'},
+    {Ticket:'REJECTED',OpenTime:'2026.05.10 14:25',CloseTime:'',Direction:'N/A',EntryPrice:'4698.00',ClosePrice:'',SL:'',TP:'',SL_Pips:'',TP_Pips:'',RR_Planned:'1.1',RR_Actual:'',LotSize:'',RiskUSD:'',PnL_USD:'',Result:'REJECTED',BOS_Level:'4700.00',HTF_Bias:'-1',DailyLoss_After:'0',Notes:'RR too low: 1.1'},
+    {Ticket:'REJECTED',OpenTime:'2026.05.09 08:15',CloseTime:'',Direction:'N/A',EntryPrice:'4712.00',ClosePrice:'',SL:'',TP:'',SL_Pips:'',TP_Pips:'',RR_Planned:'0',RR_Actual:'',LotSize:'',RiskUSD:'',PnL_USD:'',Result:'REJECTED',BOS_Level:'4715.00',HTF_Bias:'1',DailyLoss_After:'0',Notes:'No deceleration at level'},
+    {Ticket:'REJECTED',OpenTime:'2026.05.08 16:40',CloseTime:'',Direction:'N/A',EntryPrice:'4705.00',ClosePrice:'',SL:'',TP:'',SL_Pips:'',TP_Pips:'',RR_Planned:'0',RR_Actual:'',LotSize:'',RiskUSD:'',PnL_USD:'',Result:'REJECTED',BOS_Level:'4710.00',HTF_Bias:'-1',DailyLoss_After:'41.2',Notes:'BOS down but HTF bullish'},
+    {Ticket:'REJECTED',OpenTime:'2026.05.06 11:20',CloseTime:'',Direction:'N/A',EntryPrice:'4688.00',ClosePrice:'',SL:'',TP:'',SL_Pips:'',TP_Pips:'',RR_Planned:'0',RR_Actual:'',LotSize:'',RiskUSD:'',PnL_USD:'',Result:'REJECTED',BOS_Level:'4690.00',HTF_Bias:'0',DailyLoss_After:'0',Notes:'No clear HTF bias'},
+  ];
+  processData(rows);
+}
+
+// ─────────────────────────────────────────
+// DATA PROCESSING
+// ─────────────────────────────────────────
+function processData(rows) {
+  allTrades = rows.map(r => ({
+    ticket:     r.Ticket     || '',
+    openTime:   r.OpenTime   || '',
+    closeTime:  r.CloseTime  || '',
+    direction:  r.Direction  || '',
+    entry:      parseFloat(r.EntryPrice)  || 0,
+    close:      parseFloat(r.ClosePrice) || 0,
+    sl:         parseFloat(r.SL)         || 0,
+    tp:         parseFloat(r.TP)         || 0,
+    slPips:     parseFloat(r.SL_Pips)    || 0,
+    tpPips:     parseFloat(r.TP_Pips)    || 0,
+    rrPlan:     parseFloat(r.RR_Planned) || 0,
+    rrActual:   parseFloat(r.RR_Actual)  || 0,
+    lots:       parseFloat(r.LotSize)    || 0,
+    riskUSD:    parseFloat(r.RiskUSD)    || 0,
+    pnl:        parseFloat(r.PnL_USD)    || 0,
+    result:     r.Result     || '',
+    bosLevel:   parseFloat(r.BOS_Level)  || 0,
+    htfBias:    parseInt(r.HTF_Bias)     || 0,
+    dailyLoss:  parseFloat(r.DailyLoss_After) || 0,
+    notes:      r.Notes      || '',
+  }));
+
+  document.getElementById('upload-zone').style.display = 'none';
+  document.getElementById('dashboard').style.display = 'block';
+  document.getElementById('last-updated').textContent = 'Updated: ' + new Date().toLocaleString();
+
+  renderStats();
+  renderCharts();
+  renderAnalysis();
+  renderAIReport();
+  renderTable('ALL');
+}
+
+// ─────────────────────────────────────────
+// STATS
+// ─────────────────────────────────────────
+function getMetrics() {
+  const trades  = allTrades.filter(t => t.result === 'WIN' || t.result === 'LOSS' || t.result === 'BREAKEVEN');
+  const wins    = trades.filter(t => t.result === 'WIN');
+  const losses  = trades.filter(t => t.result === 'LOSS');
+  const open    = allTrades.filter(t => t.result === 'OPEN');
+  const rej     = allTrades.filter(t => t.result === 'REJECTED');
+
+  const totalPnL    = trades.reduce((s,t) => s + t.pnl, 0);
+  const winRate     = trades.length ? (wins.length / trades.length * 100) : 0;
+  const avgWin      = wins.length   ? wins.reduce((s,t)=>s+t.pnl,0)/wins.length : 0;
+  const avgLoss     = losses.length ? Math.abs(losses.reduce((s,t)=>s+t.pnl,0)/losses.length) : 0;
+  const profitFactor= avgLoss > 0 ? (wins.reduce((s,t)=>s+t.pnl,0) / Math.abs(losses.reduce((s,t)=>s+t.pnl,0))) : 999;
+  const avgRR       = trades.filter(t=>t.rrActual>0).length
+                      ? trades.filter(t=>t.rrActual>0).reduce((s,t)=>s+t.rrActual,0)/trades.filter(t=>t.rrActual>0).length : 0;
+
+  // Max drawdown
+  let peak = 1500, equity = 1500, maxDD = 0;
+  trades.forEach(t => {
+    equity += t.pnl;
+    if(equity > peak) peak = equity;
+    const dd = (peak - equity) / peak * 100;
+    if(dd > maxDD) maxDD = dd;
+  });
+
+  // Consecutive losses
+  let maxConsecLoss = 0, curLoss = 0;
+  trades.forEach(t => {
+    if(t.result==='LOSS') { curLoss++; maxConsecLoss=Math.max(maxConsecLoss,curLoss); }
+    else curLoss = 0;
+  });
+
+  return { trades, wins, losses, open, rej, totalPnL, winRate, avgWin, avgLoss,
+           profitFactor, avgRR, maxDD, maxConsecLoss,
+           currentEquity: 1500 + totalPnL };
+}
+
+function renderStats() {
+  const m = getMetrics();
+  const cards = [
+    { label:'Win Rate',      value: m.winRate.toFixed(1)+'%',    sub: `${m.wins.length}W / ${m.losses.length}L`, cls: m.winRate>=60?'val-green':'val-red' },
+    { label:'Total P&L',     value: (m.totalPnL>=0?'+':'')+m.totalPnL.toFixed(2), sub:'USD', cls: m.totalPnL>=0?'val-green':'val-red' },
+    { label:'Equity',        value: '$'+m.currentEquity.toFixed(0), sub:'from $1,500', cls:'val-gold' },
+    { label:'Avg RR',        value: m.avgRR.toFixed(2),           sub:'actual achieved', cls:'val-blue' },
+    { label:'Profit Factor', value: m.profitFactor>100?'∞':m.profitFactor.toFixed(2), sub:'gross profit/loss', cls: m.profitFactor>=1.5?'val-green':'val-red' },
+    { label:'Max Drawdown',  value: m.maxDD.toFixed(1)+'%',       sub:'peak to trough', cls: m.maxDD<10?'val-green':'val-red' },
+    { label:'Total Trades',  value: m.trades.length,              sub:`${m.open.length} open · ${m.rej.length} rejected`, cls:'val-gold' },
+    { label:'Max Consec Loss',value: m.maxConsecLoss,             sub:'consecutive losses', cls: m.maxConsecLoss<=2?'val-green':'val-red' },
+  ];
+  document.getElementById('stats-grid').innerHTML = cards.map(c => `
+    <div class="stat-card">
+      <div class="label">${c.label}</div>
+      <div class="value ${c.cls}">${c.value}</div>
+      <div class="sub">${c.sub}</div>
+    </div>`).join('');
+}
+
+// ─────────────────────────────────────────
+// CHARTS
+// ─────────────────────────────────────────
+const chartDefaults = {
+  plugins:{ legend:{ labels:{ color:'#607080', font:{ family:'Space Mono', size:10 } } } },
+  scales: {
+    x: { grid:{ color:'rgba(30,45,56,0.6)' }, ticks:{ color:'#607080', font:{size:9} } },
+    y: { grid:{ color:'rgba(30,45,56,0.6)' }, ticks:{ color:'#607080', font:{size:9} } }
+  }
+};
+
+function renderCharts() {
+  const m = getMetrics();
+
+  // Destroy existing
+  Object.values(charts).forEach(c => c.destroy());
+  charts = {};
+
+  // 1. Equity Curve
+  let eq = 1500;
+  const eqLabels = ['Start'];
+  const eqData   = [1500];
+  m.trades.forEach(t => {
+    eq += t.pnl;
+    eqLabels.push(t.openTime ? t.openTime.substring(5,10) : '');
+    eqData.push(parseFloat(eq.toFixed(2)));
+  });
+  charts.equity = new Chart(document.getElementById('equityChart'), {
+    type:'line',
+    data:{ labels:eqLabels, datasets:[{
+      label:'Equity ($)', data:eqData,
+      borderColor:'#f0c040', backgroundColor:'rgba(240,192,64,0.08)',
+      borderWidth:2, pointRadius:3, pointBackgroundColor:'#f0c040', fill:true, tension:0.3
+    }]},
+    options:{ ...chartDefaults, plugins:{...chartDefaults.plugins, legend:{display:false}} }
+  });
+
+  // 2. Daily P&L
+  const byDay = {};
+  m.trades.forEach(t => {
+    const d = (t.openTime||'').substring(0,10);
+    if(d) byDay[d] = (byDay[d]||0) + t.pnl;
+  });
+  const dLabels = Object.keys(byDay).sort();
+  const dData   = dLabels.map(d => parseFloat(byDay[d].toFixed(2)));
+  charts.daily = new Chart(document.getElementById('dailyChart'), {
+    type:'bar',
+    data:{ labels:dLabels, datasets:[{
+      label:'P&L ($)', data:dData,
+      backgroundColor: dData.map(v => v>=0 ? 'rgba(34,201,122,0.7)' : 'rgba(240,79,90,0.7)'),
+      borderRadius:4,
+    }]},
+    options:{ ...chartDefaults, plugins:{...chartDefaults.plugins, legend:{display:false}} }
+  });
+
+  // 3. Win/Loss Donut
+  charts.winloss = new Chart(document.getElementById('winLossChart'), {
+    type:'doughnut',
+    data:{
+      labels:['Wins','Losses','Open'],
+      datasets:[{ data:[m.wins.length, m.losses.length, m.open.length],
+        backgroundColor:['rgba(34,201,122,0.8)','rgba(240,79,90,0.8)','rgba(58,159,216,0.8)'],
+        borderWidth:0, hoverOffset:4
+      }]
+    },
+    options:{ cutout:'65%', plugins:{ legend:{ position:'bottom', labels:{ color:'#607080', font:{size:10}, boxWidth:10 } } } }
+  });
+
+  // 4. RR Distribution
+  const rrBuckets = {'0-1':0,'1-1.5':0,'1.5-2':0,'2-2.5':0,'2.5+':0};
+  m.trades.filter(t=>t.rrActual>0).forEach(t => {
+    const r = t.rrActual;
+    if(r<1) rrBuckets['0-1']++;
+    else if(r<1.5) rrBuckets['1-1.5']++;
+    else if(r<2)   rrBuckets['1.5-2']++;
+    else if(r<2.5) rrBuckets['2-2.5']++;
+    else           rrBuckets['2.5+']++;
+  });
+  charts.rr = new Chart(document.getElementById('rrChart'), {
+    type:'bar',
+    data:{ labels:Object.keys(rrBuckets), datasets:[{
+      label:'Trades', data:Object.values(rrBuckets),
+      backgroundColor:'rgba(240,192,64,0.7)', borderRadius:4,
+    }]},
+    options:{ ...chartDefaults, plugins:{...chartDefaults.plugins, legend:{display:false}} }
+  });
+
+  // 5. Rejection Reasons
+  const rejReasons = {};
+  m.rej.forEach(t => {
+    const key = (t.notes||'Unknown').substring(0,30);
+    rejReasons[key] = (rejReasons[key]||0)+1;
+  });
+  const topRej = Object.entries(rejReasons).sort((a,b)=>b[1]-a[1]).slice(0,6);
+  charts.rej = new Chart(document.getElementById('rejChart'), {
+    type:'bar',
+    data:{ labels:topRej.map(r=>r[0]), datasets:[{
+      label:'Count', data:topRej.map(r=>r[1]),
+      backgroundColor:'rgba(96,112,128,0.6)', borderRadius:4,
+    }]},
+    options:{
+      indexAxis:'y',
+      ...chartDefaults,
+      plugins:{...chartDefaults.plugins, legend:{display:false}},
+      scales:{
+        x:{ grid:{color:'rgba(30,45,56,0.6)'}, ticks:{color:'#607080',font:{size:9}} },
+        y:{ grid:{display:false}, ticks:{color:'#607080',font:{size:9}} }
+      }
+    }
+  });
+}
+
+// ─────────────────────────────────────────
+// ANALYSIS CARDS
+// ─────────────────────────────────────────
+function renderAnalysis() {
+  const m = getMetrics();
+
+  const longTrades  = m.trades.filter(t=>t.direction==='LONG');
+  const shortTrades = m.trades.filter(t=>t.direction==='SHORT');
+  const longWins    = longTrades.filter(t=>t.result==='WIN');
+  const shortWins   = shortTrades.filter(t=>t.result==='WIN');
+  const avgSLPips   = m.trades.filter(t=>t.slPips>0).reduce((s,t)=>s+t.slPips,0) / (m.trades.filter(t=>t.slPips>0).length||1);
+  const avgTPPips   = m.trades.filter(t=>t.tpPips>0).reduce((s,t)=>s+t.tpPips,0) / (m.trades.filter(t=>t.tpPips>0).length||1);
+  const avgRisk     = m.trades.filter(t=>t.riskUSD>0).reduce((s,t)=>s+t.riskUSD,0)/(m.trades.filter(t=>t.riskUSD>0).length||1);
+  const avgLots     = m.trades.filter(t=>t.lots>0).reduce((s,t)=>s+t.lots,0)/(m.trades.filter(t=>t.lots>0).length||1);
+
+  const html = `
+    <div class="analysis-card">
+      <h4>Direction Breakdown</h4>
+      <div class="analysis-row"><span class="key">Long trades</span><span class="val val-green">${longTrades.length} (${longTrades.length?((longWins.length/longTrades.length)*100).toFixed(0):0}% win)</span></div>
+      <div class="analysis-row"><span class="key">Short trades</span><span class="val val-red">${shortTrades.length} (${shortTrades.length?((shortWins.length/shortTrades.length)*100).toFixed(0):0}% win)</span></div>
+      <div class="analysis-row"><span class="key">Dominant bias</span><span class="val val-gold">${shortTrades.length>longTrades.length?'SHORT':'LONG'}</span></div>
+      <div class="progress-wrap">
+        <div class="progress-label"><span>Long</span><span>Short</span></div>
+        <div class="progress-bar"><div class="progress-fill fill-green" style="width:${m.trades.length?(longTrades.length/m.trades.length*100):50}%"></div></div>
+      </div>
+    </div>
+    <div class="analysis-card">
+      <h4>Pip Analysis</h4>
+      <div class="analysis-row"><span class="key">Avg SL (pips)</span><span class="val">${avgSLPips.toFixed(1)}</span></div>
+      <div class="analysis-row"><span class="key">Avg TP (pips)</span><span class="val">${avgTPPips.toFixed(1)}</span></div>
+      <div class="analysis-row"><span class="key">Avg planned RR</span><span class="val val-gold">${m.trades.filter(t=>t.rrPlan>0).length?(m.trades.filter(t=>t.rrPlan>0).reduce((s,t)=>s+t.rrPlan,0)/m.trades.filter(t=>t.rrPlan>0).length).toFixed(2):'N/A'}</span></div>
+      <div class="analysis-row"><span class="key">Avg actual RR</span><span class="val val-green">${m.avgRR.toFixed(2)}</span></div>
+    </div>
+    <div class="analysis-card">
+      <h4>Risk Management</h4>
+      <div class="analysis-row"><span class="key">Avg risk/trade</span><span class="val">$${avgRisk.toFixed(2)}</span></div>
+      <div class="analysis-row"><span class="key">Avg lot size</span><span class="val">${avgLots.toFixed(3)}</span></div>
+      <div class="analysis-row"><span class="key">Max daily loss hit</span><span class="val ${m.trades.some(t=>t.dailyLoss>=120)?'val-red':'val-green'}">${m.trades.some(t=>t.dailyLoss>=120)?'YES ⚠️':'NO ✓'}</span></div>
+      <div class="analysis-row"><span class="key">Total risk deployed</span><span class="val">$${m.trades.reduce((s,t)=>s+t.riskUSD,0).toFixed(2)}</span></div>
+    </div>
+    <div class="analysis-card">
+      <h4>EA Filter Effectiveness</h4>
+      <div class="analysis-row"><span class="key">Total rejections</span><span class="val">${m.rej.length}</span></div>
+      <div class="analysis-row"><span class="key">Trades taken</span><span class="val">${m.trades.length}</span></div>
+      <div class="analysis-row"><span class="key">Selectivity</span><span class="val val-gold">${(m.trades.length+m.rej.length)?((m.rej.length/(m.trades.length+m.rej.length))*100).toFixed(0):0}% filtered</span></div>
+      <div class="analysis-row"><span class="key">Signal quality</span><span class="val ${m.winRate>=70?'val-green':'val-red'}">${m.winRate>=80?'EXCELLENT':m.winRate>=65?'GOOD':m.winRate>=50?'AVERAGE':'POOR'}</span></div>
+    </div>
+  `;
+  document.getElementById('analysis-grid').innerHTML = html;
+}
+
+// ─────────────────────────────────────────
+// AI REPORT
+// ─────────────────────────────────────────
+function renderAIReport() {
+  const m = getMetrics();
+  const items = [];
+
+  // Win rate assessment
+  if(m.winRate >= 80) items.push({icon:'✅',cls:'report-good',text:`Win rate is ${m.winRate.toFixed(1)}% — exceptional. Strategy is performing well above expected baseline.`});
+  else if(m.winRate >= 65) items.push({icon:'✅',cls:'report-good',text:`Win rate of ${m.winRate.toFixed(1)}% is solid. Strategy is working. Continue current approach.`});
+  else if(m.winRate >= 50) items.push({icon:'⚠️',cls:'report-warn',text:`Win rate of ${m.winRate.toFixed(1)}% is acceptable but leaves room for improvement. Review entry triggers.`});
+  else items.push({icon:'🚨',cls:'report-warn',text:`Win rate of ${m.winRate.toFixed(1)}% is below breakeven threshold. Immediate strategy review needed.`});
+
+  // RR
+  if(m.avgRR >= 1.8) items.push({icon:'✅',cls:'report-good',text:`Average actual RR of ${m.avgRR.toFixed(2)} is excellent. TP targets are being reached consistently.`});
+  else if(m.avgRR >= 1.3) items.push({icon:'⚠️',cls:'report-warn',text:`Average RR of ${m.avgRR.toFixed(2)} is acceptable. Consider widening TP slightly — price may have more room.`});
+  else items.push({icon:'🚨',cls:'report-warn',text:`Average RR of ${m.avgRR.toFixed(2)} is below target. TP is being hit too early or trades closed prematurely.`});
+
+  // Short bias
+  const shortTrades = m.trades.filter(t=>t.direction==='SHORT');
+  const longTrades  = m.trades.filter(t=>t.direction==='LONG');
+  if(shortTrades.length > longTrades.length * 2)
+    items.push({icon:'📊',cls:'report-info',text:`Strong short bias detected (${shortTrades.length} shorts vs ${longTrades.length} longs). This is fine if market is trending down, but monitor for missed long setups.`});
+
+  // Drawdown
+  if(m.maxDD < 5) items.push({icon:'✅',cls:'report-good',text:`Max drawdown of ${m.maxDD.toFixed(1)}% is very low. Risk management is excellent.`});
+  else if(m.maxDD < 15) items.push({icon:'⚠️',cls:'report-warn',text:`Max drawdown of ${m.maxDD.toFixed(1)}% is manageable. Watch for consecutive losing streaks.`});
+  else items.push({icon:'🚨',cls:'report-warn',text:`Max drawdown of ${m.maxDD.toFixed(1)}% is high. Consider reducing risk per trade to $30 until recovered.`});
+
+  // Profit factor
+  if(m.profitFactor > 2) items.push({icon:'✅',cls:'report-good',text:`Profit factor of ${m.profitFactor.toFixed(2)} is excellent — earning $${m.profitFactor.toFixed(2)} for every $1 lost.`});
+  else if(m.profitFactor > 1.5) items.push({icon:'✅',cls:'report-good',text:`Profit factor of ${m.profitFactor.toFixed(2)} is good. Strategy has a clear edge.`});
+  else if(m.profitFactor > 1) items.push({icon:'⚠️',cls:'report-warn',text:`Profit factor of ${m.profitFactor.toFixed(2)} is marginally profitable. Small improvements in entry quality will make a big difference.`});
+
+  // Consecutive losses
+  if(m.maxConsecLoss >= 3) items.push({icon:'⚠️',cls:'report-warn',text:`${m.maxConsecLoss} consecutive losses detected. Consider pausing after 3 straight losses and reviewing market conditions before continuing.`});
+
+  // Rejections
+  if(m.rej.length > m.trades.length * 2)
+    items.push({icon:'📊',cls:'report-info',text:`EA is filtering aggressively — ${m.rej.length} rejections vs ${m.trades.length} trades taken. This is good selectivity. Review rejection reasons to confirm filters are working correctly.`});
+
+  // General suggestion
+  items.push({icon:'💡',cls:'report-info',text:`Next step: Run for 2 more weeks on demo, then compare EA results vs your manual trade history. If EA win rate is within 10% of your manual win rate, you're ready for live account.`});
+
+  const html = `
+    <h3>⚡ Automated Analysis Report</h3>
+    <div class="report-section">
+      ${items.map(i=>`<div class="report-item"><span class="icon">${i.icon}</span><span class="${i.cls}">${i.text}</span></div>`).join('')}
+    </div>
+  `;
+  document.getElementById('ai-report').innerHTML = html;
+}
+
+// ─────────────────────────────────────────
+// TABLE
+// ─────────────────────────────────────────
+function filterTable(filter, btn) {
+  document.querySelectorAll('.filter-btn').forEach(b=>b.classList.remove('active'));
+  btn.classList.add('active');
+  renderTable(filter);
+}
+
+function renderTable(filter) {
+  const data = filter==='ALL' ? allTrades : allTrades.filter(t=>t.result===filter);
+  const tbody = document.getElementById('trade-tbody');
+  if(!data.length) { tbody.innerHTML=`<tr><td colspan="15" class="empty-state">No trades found</td></tr>`; return; }
+
+  tbody.innerHTML = data.map(t => {
+    const dirBadge = t.direction==='LONG'  ? `<span class="badge badge-long">LONG</span>`
+                   : t.direction==='SHORT' ? `<span class="badge badge-short">SHORT</span>`
+                   : `<span style="color:var(--muted)">—</span>`;
+    const resBadge = t.result==='WIN'      ? `<span class="badge badge-win">WIN</span>`
+                   : t.result==='LOSS'     ? `<span class="badge badge-loss">LOSS</span>`
+                   : t.result==='OPEN'     ? `<span class="badge badge-open">OPEN</span>`
+                   : t.result==='REJECTED' ? `<span class="badge badge-rej">SKIP</span>`
+                   : `<span class="badge badge-rej">${t.result}</span>`;
+    const pnlColor = t.pnl>0?'var(--green)':t.pnl<0?'var(--red)':'var(--muted)';
+    const rrColor  = t.rrActual>0?'var(--green)':t.rrActual<0?'var(--red)':'var(--muted)';
+
+    return `<tr>
+      <td style="color:var(--muted);font-size:10px">${t.ticket.length>8?t.ticket.substring(0,8)+'…':t.ticket}</td>
+      <td style="color:var(--muted);font-size:10px">${t.openTime}</td>
+      <td>${dirBadge}</td>
+      <td>${t.entry||'—'}</td>
+      <td>${t.close||'—'}</td>
+      <td>${t.slPips||'—'}</td>
+      <td>${t.tpPips||'—'}</td>
+      <td style="color:var(--gold)">${t.rrPlan||'—'}</td>
+      <td style="color:${rrColor}">${t.rrActual||'—'}</td>
+      <td>${t.lots||'—'}</td>
+      <td>$${t.riskUSD||'—'}</td>
+      <td style="color:${pnlColor};font-weight:700">${t.pnl?(t.pnl>0?'+':'')+t.pnl.toFixed(2):'—'}</td>
+      <td>${resBadge}</td>
+      <td style="color:var(--muted);font-size:10px">${t.bosLevel||'—'}</td>
+      <td style="color:var(--muted);font-size:10px;max-width:160px;overflow:hidden;text-overflow:ellipsis">${t.notes}</td>
+    </tr>`;
+  }).join('');
+}
+</script>
+</body>
+</html>
